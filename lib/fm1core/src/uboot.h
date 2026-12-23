@@ -62,7 +62,8 @@ const char* read(const Chip& chip, void (*got)(uint32_t at, const uint8_t* p, ui
 // n bytes of it from addr
 const char* read(const Chip& chip, uint32_t addr, uint8_t* out, uint32_t n);
 // a command, to keep the loader there while the SD card is slow (JieLi's restarted the chip after about 3 s without one)
-void keepAlive();
+// False if it's gone (the chip restarted)
+bool keepAlive();
 
 // The loader's own screen on the FM-1 (after enter or attach): 240 x 240, two rows of 20 characters (A-Z, 0-9 and
 // " -./:<>+?%"), and the flash's 256 sectors under them, each in one of the palette's colors. False if it didn't take it

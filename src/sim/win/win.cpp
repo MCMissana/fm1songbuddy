@@ -5,9 +5,9 @@
 #include <windows.h>
 // (after windows.h)
 #include <bcrypt.h>
-#include <wininet.h>
-
+#include <mmsystem.h>
 #include <stdarg.h>
+#include <wininet.h>
 
 #include <deque>
 #include <string>
@@ -17,6 +17,9 @@
 #include "SDL.h"
 #include "curl/curl.h"
 #include "sys/mount.h"
+
+// sleeps of 1 ms, not Windows' usual 16: the pretend USB takes as long as a real one
+static MMRESULT fine = timeBeginPeriod(1);
 
 // ------------------------------------------------------------------------------------------- sha256 ---
 int CC_SHA256_Init(CC_SHA256_CTX* c) {

@@ -103,6 +103,7 @@ void setupPage(lv_obj_t* page);        // a setup
 void settingsPage(lv_obj_t* page);
 void settingsLeft();  // a tab other than Settings: what Settings offered is forgotten
 void wifiPage(lv_obj_t* page);
+void songsPage(lv_obj_t* page);         // everything on the FM-1 under a name, and back (songs.h)
 void backupPage(lv_obj_t* page);        // all of the FM-1's flash to the SD card
 bool hasBackup();                       // a backup of it is on the SD card
 void diskStartPage(lv_obj_t* page);     // USB disk: what it is, and starting it

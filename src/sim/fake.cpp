@@ -1086,7 +1086,13 @@ static struct {
   uint32_t at;  // when it went there
   uint32_t loaderGot;
   std::vector<uint8_t> flash;
+  bool byKey;             // it got there by the key (recovery), not from its firmware
+  uint32_t restartAfter;  // restartsAfter
+  int diesIn;             // diesAfter: sectors to go (0: it doesn't)
+  bool dead;              // its firmware is half written: it doesn't start
 } ub;
+
+static void ubootLeave();
 
 static uint16_t ubCrc(const uint8_t* p, uint32_t n, uint16_t c) {
   while (n--) {
@@ -1109,19 +1115,36 @@ static void ubCipher(uint8_t* p, uint32_t n) {
   }
 }
 
+#define UB_IDENT 0x93000  // where its flash says what firmware it is
+
+// its flash, made up from what firmware it runs
+static void ubFill() {
+  uint32_t seed = 0;
+  for (char c : f.ident == "FM-1_015" ? "" : f.ident) {
+    seed = seed * 31 + (uint8_t)c;
+  }
+  if (ub.flash.empty()) {
+    ub.flash.resize(1024 * 1024);
+    for (uint32_t i = 0; i < ub.flash.size(); i++) {
+      ub.flash[i] = (uint8_t)((i * 2654435761u) >> 24);
+    }
+  }
+  for (uint32_t i = 0x4000; i < 0xFF000; i++) {  // (its head and key_mac: the chip's own, whatever it runs)
+    ub.flash[i] = (uint8_t)(((i + seed) * 2654435761u) >> 24);
+  }
+  memcpy(&ub.flash[UB_IDENT], f.ident.c_str(), f.ident.size() + 1);
+}
+
 static void ubootEnter() {
   hal::log("fake fm-1: into its boot loader");
   midi::umount(FM1);
   f.state = decltype(f.state)::GONE;
   f.waiting = false;
   f.mountAt = 0;
+  ub.byKey = false;
   ub.on = true, ub.loaderRunning = false, ub.loaderGot = 0, ub.at = hal::millis();
   if (ub.flash.empty()) {
-    ub.flash.resize(1024 * 1024);
-    for (uint32_t i = 0; i < ub.flash.size(); i++) {
-      ub.flash[i] = (uint8_t)((i * 2654435761u) >> 24);
-    }
-    memcpy(&ub.flash[0x93000], f.ident.c_str(), f.ident.size());  // (something to find)
+    ubFill();
     if (f.smk) {
       memcpy(&ub.flash[0xC1224], "trimdat", 7);  // (the SMK-37's calibration: its own, uboot.h SMK_CAL)
     }
@@ -1133,6 +1156,26 @@ static void ubootEnter() {
 
 void fake::keyed() {
   ubootEnter();
+  ub.byKey = true;
+}
+
+void fake::become(const char* ident) {
+  f.ident = ident;
+  ubFill();
+  midi::umount(FM1);
+  ubootLeave();
+}
+
+const std::string& fake::runs() {
+  return f.ident;
+}
+
+void fake::restartsAfter(uint32_t ms) {
+  ub.restartAfter = ms;
+}
+
+void fake::diesAfter(int n) {
+  ub.diesIn = n;
 }
 
 std::string fake::flashSha() {
@@ -1148,7 +1191,12 @@ static void ubootLeave() {
   ub.on = false;
   f.state = decltype(f.state)::GONE;
   f.next = decltype(f.state)::RUN;
-  f.mountAt = hal::millis() + 1500;
+  f.mountAt = ub.dead ? 0 : hal::millis() + 1500;
+  // it runs what its flash has on it now
+  const char* on = (const char*)&ub.flash[UB_IDENT];
+  if (!ub.dead && memchr(on, 0, 24) && (!strncmp(on, "FM-1_", 5) || !strncmp(on, "SMK-", 4))) {
+    f.ident = on;
+  }
 }
 
 bool fake::storageThere(uint16_t vid, uint16_t pid) {
@@ -1161,6 +1209,10 @@ bool fake::storage(const uint8_t* cdb, uint8_t cdbLen, bool in, uint8_t* buf, ui
   uint16_t cmd = cdb[0] << 8 | cdb[1];
   if (got) {
     *got = 0;
+  }
+  if (ub.on && !ub.byKey && ub.restartAfter && hal::millis() - ub.at > ub.restartAfter) {
+    hal::log("fake fm-1: its chip restarts by itself");
+    ubootLeave();
   }
   if (!ub.on || chance(2)) {
     return false;  // gone, or a command lost
@@ -1257,6 +1309,13 @@ bool fake::storage(const uint8_t* cdb, uint8_t cdbLen, bool in, uint8_t* buf, ui
   }
   if (cmd == 0xFB01 && addr % 0x1000 == 0 && addr < ub.flash.size()) {  // ERASE_SECTOR
     memset(&ub.flash[addr], 0xFF, 0x1000);
+    ub.dead = ub.dead && !ub.byKey;
+    if (ub.diesIn && !--ub.diesIn) {
+      hal::log("fake fm-1: it loses power while it's written");
+      ub.dead = true;
+      ubootLeave();
+      return false;
+    }
     return true;
   }
   if (cmd == 0xFC43) {  // the screen on: the FM-1's (1) or the SMK-37's (2)

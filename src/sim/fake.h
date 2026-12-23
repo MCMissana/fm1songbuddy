@@ -33,6 +33,13 @@ bool storageThere(uint16_t vid, uint16_t pid);
 bool storage(const uint8_t* cdb, uint8_t cdbLen, bool in, uint8_t* buf, uint32_t len, uint32_t* got);
 // recovery: it took the key as it was switched on (whatever its firmware): straight into its boot loader
 void keyed();
+// it becomes an FM-1 running another firmware (ident: "FM-1_974"), with that firmware's own made-up flash
+void become(const char* ident);
+const std::string& runs();  // what it says it is
+// sent to its boot loader by its firmware, its chip restarts by itself after ms (0: never), as SLOOP's does; and it
+// loses power as it's written, after n sectors (once; it doesn't start its firmware then: only the key gets it back)
+void restartsAfter(uint32_t ms);
+void diesAfter(int n);
 // the sha256 of its flash (its boot loader's, once it has been there: "" before)
 std::string flashSha();
 }  // namespace fake

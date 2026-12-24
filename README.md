@@ -2,6 +2,8 @@
 
 **Save your songs, switch firmware, and pick up where you left off. No computer needed.**
 
+<img src="docs/box-with-fm1.jpg" width="800" alt="The fm1songbuddy box in a red 3D-printed case, plugged into an M-VAVE FM-1, with its home screen on" />
+
 The M-VAVE FM-1 is small enough to take anywhere, and there are lots of interesting firmwares for it. But there was no easy way to save your songs on the go, so trying another firmware could mean leaving a song behind until you were back at a computer.
 
 fm1songbuddy is a small touchscreen box that fixes that. Plug in your FM-1, give what's on it a name, and save it. Load it later and everything comes back: the song, its sounds and settings, and the firmware you made it on. You never have to remember which song goes with which firmware.

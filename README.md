@@ -33,9 +33,9 @@ It's a fork of [fm1buddy](https://github.com/konsumer/fm1buddy), which already i
 | USB-C splitter (USB-C and USB-A)    | It must pass data and power at the same time.         |
 | Charger or power bank               | The board can't power its own USB port.               |
 | USB-A to USB-C data cable           | For the FM-1.                                         |
-| Four M3 x 10 mm pan head screws     | Only for the case.                                    |
+| Four M3 x 10 mm screws              | For the case. Pan or button head, not countersunk.    |
 
-There's no soldering. To print the case, open [`songbuddy-case.3mf`](case/songbuddy-case.3mf), or use the separate files for the [base](case/songbuddy-case-base.stl) and [lid](case/songbuddy-case-lid.stl).
+There's no soldering. The 3D-printed case is on [MakerWorld](https://makerworld.com/en/models/3907091-fm-1-song-saver-case), with photos and print settings. The files are here too: [both parts together](case/songbuddy-case.3mf), or the [base](case/songbuddy-case-base.stl) and [lid](case/songbuddy-case-lid.stl) on their own.
 
 ## Set it up
 

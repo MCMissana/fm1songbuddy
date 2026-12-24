@@ -82,7 +82,6 @@ static void gone(lv_event_t*) {
 
 void ui::mirrorPage(lv_obj_t* page) {
   const Theme& t = theme();
-  fullscreen(true);
   mirror::on(true);
   // its own box over all of the screen: the page object is every page's, and go() puts back only its padding
   lv_obj_set_style_pad_all(page, 0, 0);

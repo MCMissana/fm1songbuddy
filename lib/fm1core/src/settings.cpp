@@ -18,7 +18,7 @@ void settingsLoad() {
   }
   memset(&settings, 0, sizeof settings);
   settings.version = VERSION;
-  settings.theme = 2;  // BLUE
+  settings.theme = THEME_FIRST;
   settings.brightness = 80;
   settings.hubAuto = true;
 }

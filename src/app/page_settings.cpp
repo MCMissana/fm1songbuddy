@@ -29,7 +29,7 @@ static void passwordPage(lv_obj_t* page);
 static void touchCalPage(lv_obj_t* page);
 
 static void goTo(lv_event_t* e) {
-  go((Builder)lv_event_get_user_data(e));
+  goFrom((Builder)lv_event_get_user_data(e), settingsPage);
 }
 
 // a row: a name on the left, a value and > on the right
@@ -171,14 +171,16 @@ static void updateRow(lv_obj_t* body) {
 
 void ui::settingsPage(lv_obj_t* page) {
   const Theme& t = theme();
-  header(page, "Settings");
+  header(page, "Settings", morePage);
   lv_obj_t* body = scroller(page);
   menuRow(body, LV_SYMBOL_WIFI "  Wi-Fi", settings.ssid[0] ? settings.ssid : "not set", wifiPage);
   menuRow(body, LV_SYMBOL_IMAGE "  Theme", t.name, themePage);
 #ifndef NO_PORTRAIT
   menuRow(body, LV_SYMBOL_LOOP "  Screen", hal::portraitSaved() ? "portrait" : "landscape", screenPage);
 #endif
-  menuRow(body, LV_SYMBOL_HOME "  Start on", START_NAMES[startPage()], startOnPage);
+  if (ALL_OF_FM1BUDDY) {
+    menuRow(body, LV_SYMBOL_HOME "  Start on", START_NAMES[startPage()], startOnPage);
+  }
   char sl[16];
   snprintf(sl, sizeof sl, sleepMinutes() ? "after %d min" : "never", sleepMinutes());
   menuRow(body, LV_SYMBOL_POWER "  Sleep", sl, sleepPage);
@@ -204,10 +206,13 @@ void ui::settingsPage(lv_obj_t* page) {
   }
   lv_obj_add_event_cb(sw, hubAuto, LV_EVENT_VALUE_CHANGED, 0);
 
-  menuRow(body, LV_SYMBOL_USB "  USB disk", "SD card", diskStartPage);
-  menuRow(body, LV_SYMBOL_USB "  On a computer", hal::computerMidi() ? "USB MIDI" : "Serial port", computerPage);
+  if (ALL_OF_FM1BUDDY || hal::computerMidi()) {  // (left on USB MIDI by fm1buddy: a way back)
+    menuRow(body, LV_SYMBOL_USB "  On a computer", hal::computerMidi() ? "USB MIDI" : "Serial port", computerPage);
+  }
   menuRow(body, LV_SYMBOL_SD_CARD "  About", FM1BUDDY_VERSION, aboutPage);
-  updateRow(body);
+  if (ALL_OF_FM1BUDDY) {
+    updateRow(body);
+  }
 }
 
 // ----------------------------------------------------------------------------------------------- Wi-Fi ---
@@ -245,9 +250,9 @@ static void forget(lv_event_t*) {
 
 void ui::wifiPage(lv_obj_t* page) {
   const Theme& t = theme();
-  lv_obj_t* head = header(page, "Wi-Fi", settingsPage);
+  lv_obj_t* head = header(page, "Wi-Fi", backOf(wifiPage, settingsPage));
   scanBtn = button(head, LV_SYMBOL_REFRESH, startScan);
-  lv_obj_set_size(scanBtn, 40, 30);
+  lv_obj_set_size(scanBtn, 44, HEAD_H);
   scanSpin = lv_spinner_create(head);
   lv_obj_set_size(scanSpin, 26, 26);
   lv_obj_set_style_arc_width(scanSpin, 4, 0);
@@ -323,7 +328,6 @@ static void reveal(lv_event_t* e) {
 
 static void passwordPage(lv_obj_t* page) {
   const Theme& t = theme();
-  fullscreen(true);
   header(page, ssid.c_str(), wifiPage);
   lv_obj_t* r = box(page, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(r, 4, 0);
@@ -477,7 +481,6 @@ static void calReset(lv_event_t*) {
 
 static void touchCalPage(lv_obj_t* page) {
   const Theme& t = theme();
-  fullscreen(true);
   hal::touchCal(0);  // (the panel as it reads, while it's measured)
   calStep = calN = 0, calSx = calSy = 0, calDown = calArmed = false;
   lv_obj_t* mid = box(page);
@@ -527,14 +530,15 @@ static void themePage(lv_obj_t* page) {
   for (int i = 0; i < THEME_COUNT; i++) {
     const Theme& t = THEMES[i];
     lv_obj_t* c = box(grid);
-    lv_obj_set_size(c, (PAGE_W - 12 - 4 - 12) / 3, 54);
+    lv_obj_set_size(c, (PAGE_W - 2 * PAGE_PAD - 4 - 12) / 3, 42);
     lv_obj_set_style_bg_color(c, color(t.bg), 0);
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(c, 6, 0);
     lv_obj_set_style_border_width(c, i == settings.theme ? 3 : 1, 0);
     lv_obj_set_style_border_color(c, color(i == settings.theme ? theme().accent : t.beat), 0);
-    lv_obj_set_style_pad_all(c, 6, 0);
-    lv_obj_set_style_pad_row(c, 4, 0);
+    lv_obj_set_style_pad_hor(c, 6, 0);
+    lv_obj_set_style_pad_ver(c, 4, 0);
+    lv_obj_set_style_pad_row(c, 2, 0);
     lv_obj_add_flag(c, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(c, pickTheme, LV_EVENT_CLICKED, (void*)(intptr_t)i);
     label(c, t.name, &lv_font_montserrat_12, t.text);

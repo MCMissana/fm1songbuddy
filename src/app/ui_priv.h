@@ -10,12 +10,14 @@
 #include "sounds.h"
 #include "themes.h"
 
-// the tabs and the status: a rail down the left in landscape, a bar along the bottom in portrait
-#define RAIL_W 48
-#define TABS_H 48
-#define PAGE_W (hal::portrait ? SCREEN_W : SCREEN_W - RAIL_W)
-#define PAGE_H (hal::portrait ? SCREEN_H - TABS_H : SCREEN_H)
-#define HEAD_H 34
+// what fm1buddy has and this version leaves out of its menus (the code stays: 1 brings it back): the page it starts on,
+// what it is on a computer (USB MIDI), and its own updates, which would put the original fm1buddy on
+#define ALL_OF_FM1BUDDY 0
+
+#define PAGE_PAD 8  // around a page
+#define PAGE_W SCREEN_W
+#define PAGE_H SCREEN_H
+#define HEAD_H 40
 #define ROW_H 44
 
 namespace ui {
@@ -32,8 +34,9 @@ inline lv_color_t color(uint32_t hex) { return lv_color_hex(hex); }
 // show a page (in the current tab, or another)
 void go(Builder b);
 void go(Tab t, Builder b);
-// the page over the whole screen, without the rail (until the next page)
-void fullscreen(bool on);
+// a page that's reached from more than one: its header's back goes to back (backOf: where that is, or otherwise)
+void goFrom(Builder b, Builder back);
+Builder backOf(Builder b, Builder otherwise);
 // set by a page while it shows: called every 100 ms, and when a job has finished
 extern void (*tick)();
 extern void (*jobDone)();
@@ -53,13 +56,19 @@ lv_obj_t* label(lv_obj_t* parent, const char* text, const lv_font_t* font, uint3
 // a label on one line, cut with "..." (width: what the parent's flex leaves, or set)
 lv_obj_t* line(lv_obj_t* parent, const char* text, const lv_font_t* font, uint32_t color);
 lv_obj_t* button(lv_obj_t* parent, const char* text, lv_event_cb_t cb, void* data = 0);
+lv_obj_t* mainButton(lv_obj_t* parent, const char* text, lv_event_cb_t cb);  // the thing to do there: in the accent
 lv_obj_t* keyboard(lv_obj_t* page, lv_obj_t* ta, lv_event_cb_t done);  // the onscreen keyboard, typing into ta: the rest of the page. done: LV_EVENT_READY (its OK; the header's back is cancel)
 lv_obj_t* listRow(lv_obj_t* parent, lv_event_cb_t cb, void* data);     // a row to tap: a flex row
 lv_obj_t* chip(lv_obj_t* parent, const char* text, uint32_t color);
 // the flash map (jobs.h) and its key: cells of cell pixels; writing: the recovery's colors too
 lv_obj_t* flashMap(lv_obj_t* parent, int cell, bool writing);
 
+// the battery, while there's one to show: how full, and charging or not
+bool battery(int& percent, bool& charging);
+
 // the pages
+void homePage(lv_obj_t* page);
+void morePage(lv_obj_t* page);
 void firmwarePage(lv_obj_t* page);
 // the firmware list made again (catalog::sd changed), scrolled where it was: only while firmwarePage shows
 void firmwareListAgain();
@@ -104,6 +113,9 @@ void settingsPage(lv_obj_t* page);
 void settingsLeft();  // a tab other than Settings: what Settings offered is forgotten
 void wifiPage(lv_obj_t* page);
 void songsPage(lv_obj_t* page);         // everything on the FM-1 under a name, and back (songs.h)
+void songOpen(const std::string& name, Builder back);  // one of them, to load it
+void songSave(Builder back);                           // a new one: its name first
+void lastSongIs(const std::string& name);              // the one Home shows
 void backupPage(lv_obj_t* page);        // all of the FM-1's flash to the SD card
 bool hasBackup();                       // a backup of it is on the SD card
 void diskStartPage(lv_obj_t* page);     // USB disk: what it is, and starting it

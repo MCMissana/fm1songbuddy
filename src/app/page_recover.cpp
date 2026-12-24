@@ -12,6 +12,7 @@
 #include "fm1.h"
 #include "hal.h"
 #include "jobs.h"
+#include "songs.h"
 #include "uboot.h"
 #include "ui_priv.h"
 
@@ -39,7 +40,12 @@ static bool shownRunning;
 static void doneTapped(lv_event_t*) {
   hal::recoveryModeSet(false);  // (the board restarts, as it was)
   started = false;
-  go(SOUNDS, soundsPage);
+  std::string from = jobs::recovering();
+  if (jobs::kind == jobs::RECOVER && !jobs::running && jobs::ok && songs::isSong(from)) {
+    std::string name = nameOf(from);
+    lastSongIs(name.substr(0, name.size() - 4));  // (a song loaded at power-on)
+  }
+  go(homePage);
 }
 
 static void againTapped(lv_event_t*) {
@@ -66,7 +72,6 @@ static void recoverTick() {
 
 void ui::recoverPage(lv_obj_t* page) {
   const Theme& t = theme();
-  fullscreen(true);
   if (!started) {
     started = jobs::recover();
   }
@@ -234,7 +239,7 @@ static void startTick() {
 
 void ui::recoverStartPage(lv_obj_t* page) {
   const Theme& t = theme();
-  header(page, devText("Unbrick the FM-1").c_str(), soundsPage);
+  header(page, devText("Recover the FM-1").c_str(), backOf(recoverStartPage, morePage));
   lv_obj_t* body = scroller(page);
   lv_obj_set_style_pad_row(body, 4, 0);
   wrapped(body,

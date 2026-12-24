@@ -1,4 +1,4 @@
-// The app's frame: the theme, the rail on the left (the tabs, and what's on), pages, and watching the jobs
+// The app's frame: the theme, pages, and watching the jobs
 #include "ui.h"
 
 #include <ctype.h>
@@ -23,9 +23,8 @@ void (*jobDone)();
 
 using namespace ui;
 
-static lv_obj_t *rail, *pageObj, *tabs[TABS], *stSd, *stWifi, *stBt, *stFm1, *stPower, *stBat, *stBolt, *stRadios;
-static Tab tab = FIRMWARE;
-static Builder current = firmwarePage;
+static lv_obj_t* pageObj;
+static Builder current = homePage;
 static uint32_t seenFinished;  // jobs::finished, as last seen
 
 const Theme& ui::theme() {
@@ -101,13 +100,16 @@ static void setTheme(lv_display_t* disp) {
   lv_style_set_bg_color(&sBtn, color(t.off));
   lv_style_set_text_color(&sBtn, color(t.text));
   lv_style_set_shadow_width(&sBtn, 0);
-  lv_style_set_radius(&sBtn, 6);
+  lv_style_set_radius(&sBtn, 3);
   lv_style_set_pad_hor(&sBtn, 10);
   lv_style_set_pad_ver(&sBtn, 6);
   lv_style_set_bg_color(&sBtnPr, color(t.beat));
   lv_style_set_bg_color(&sBtnCk, color(t.accent));
   lv_style_set_text_color(&sBtnCk, color(t.bg));
-  lv_style_set_bg_color(&sBtnDis, color(t.panel));
+  lv_style_set_bg_color(&sBtnDis, color(t.bg));
+  lv_style_set_border_color(&sBtnDis, color(t.off));
+  lv_style_set_border_width(&sBtnDis, 1);
+  lv_style_set_color_filter_opa(&sBtnDis, LV_OPA_TRANSP);  // (LVGL's own greys it all)
   lv_style_set_text_color(&sBtnDis, color(t.dim));
 
   lv_style_set_bg_color(&sInput, color(t.off));
@@ -115,7 +117,7 @@ static void setTheme(lv_display_t* disp) {
   lv_style_set_border_color(&sInput, color(t.beat));
   lv_style_set_border_width(&sInput, 1);
   lv_style_set_text_color(&sInput, color(t.text));
-  lv_style_set_radius(&sInput, 6);
+  lv_style_set_radius(&sInput, 3);
   lv_style_set_border_color(&sInputFocus, color(t.accent));
   lv_style_set_border_color(&sCursor, color(t.accent));
 
@@ -180,6 +182,12 @@ lv_obj_t* ui::button(lv_obj_t* parent, const char* text, lv_event_cb_t cb, void*
   if (cb) {
     lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, data);
   }
+  return b;
+}
+
+lv_obj_t* ui::mainButton(lv_obj_t* parent, const char* text, lv_event_cb_t cb) {
+  lv_obj_t* b = button(parent, text, cb);
+  lv_obj_add_state(b, LV_STATE_CHECKED);  // (drawn in the accent: setTheme)
   return b;
 }
 
@@ -305,10 +313,10 @@ lv_obj_t* ui::header(lv_obj_t* page, const char* title, Builder back) {
   lv_obj_t* row = box(page, LV_FLEX_FLOW_ROW);
   lv_obj_set_height(row, HEAD_H);
   lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(row, 6, 0);
+  lv_obj_set_style_pad_column(row, 8, 0);
   if (back) {
     lv_obj_t* b = button(row, LV_SYMBOL_LEFT, [](lv_event_t* e) { go((Builder)lv_event_get_user_data(e)); }, (void*)back);
-    lv_obj_set_size(b, 40, 30);
+    lv_obj_set_size(b, 44, HEAD_H);
   }
   if (title) {
     lv_obj_t* l = line(row, title, &lv_font_montserrat_20, theme().text);
@@ -339,7 +347,7 @@ lv_obj_t* ui::listRow(lv_obj_t* parent, lv_event_cb_t cb, void* data) {
   lv_obj_set_style_pad_column(r, 6, 0);
   lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
   lv_obj_set_style_border_width(r, 1, 0);
-  lv_obj_set_style_border_color(r, color(t.off), 0);
+  lv_obj_set_style_border_color(r, color(t.beat), 0);
   lv_obj_set_style_bg_color(r, color(t.off), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
   if (cb) {
@@ -364,40 +372,15 @@ void ui::toast(const char* text, bool bad) {
   lv_obj_t* l = label(lv_layer_top(), text, &lv_font_montserrat_14, bad ? t.text : t.bg);
   lv_obj_set_style_bg_color(l, color(bad ? 0xc02020 : t.accent), 0);
   lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(l, 6, 0);
+  lv_obj_set_style_radius(l, 3, 0);
   lv_obj_set_style_pad_all(l, 8, 0);
   lv_obj_set_width(l, PAGE_W - 24);
   lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
-  lv_obj_align(l, LV_ALIGN_BOTTOM_MID, hal::portrait ? 0 : RAIL_W / 2, hal::portrait ? -TABS_H - 8 : -8);
+  lv_obj_align(l, LV_ALIGN_BOTTOM_MID, 0, -8);
   lv_obj_delete_delayed(l, bad ? 4000 : 2500);
 }
 
 // --------------------------------------------------------------------------------------------- frame ---
-static void railStatus() {
-  const Theme& t = theme();
-  lv_obj_set_style_text_color(stSd, color(hal::sd() ? t.dim : t.knob[0]), 0);
-  bool wifi = hal::wifiOn() || (jobs::running && (jobs::step == jobs::JOINING || jobs::step == jobs::FETCHING));
-  lv_obj_set_style_text_color(stWifi, color(wifi ? t.accent : t.dim), 0);
-  lv_obj_set_style_opa(stWifi, wifi ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-  lv_obj_set_style_text_color(stBt, color(t.accent), 0);
-  lv_obj_set_style_opa(stBt, hal::bleIsOn() ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-  if (hal::portrait) {  // (on the bar: only what shows, so it centers over the FM-1's name)
-    lv_obj_update_flag(stWifi, LV_OBJ_FLAG_HIDDEN, !wifi);
-    lv_obj_update_flag(stBt, LV_OBJ_FLAG_HIDDEN, !hal::bleIsOn());
-    lv_obj_update_flag(stRadios, LV_OBJ_FLAG_HIDDEN, !wifi && !hal::bleIsOn());
-  }
-  int d = fm1::current();
-  const Fm1Id* id = fm1::known(d);
-  lv_obj_set_style_text_color(stFm1, color(!id ? t.dim : id->ota() ? t.knob[1]
-                                                                   : t.accent),
-                              0);
-  const char* name = !id ? "NO" : isSmk(id->model) ? "SMK"
-                                                   : "FM-1";  // (what's on the hub: an FM-1, an SMK-37, none)
-  if (strcmp(lv_label_get_text(stFm1), name)) {
-    lv_label_set_text(stFm1, name);
-  }
-}
-
 std::string ui::devText(const std::string& text) {
   const char* name = fm1::machineName();
   if (!strcmp(name, "FM-1")) {
@@ -414,34 +397,13 @@ std::string ui::devText(const std::string& text) {
   return o + text.substr(at);
 }
 
-static void markTab() {
-  for (int i = 0; i < TABS; i++) {
-    if (i == tab) {
-      lv_obj_add_state(tabs[i], LV_STATE_CHECKED);
-    } else {
-      lv_obj_remove_state(tabs[i], LV_STATE_CHECKED);
-    }
-  }
-}
-
-void ui::fullscreen(bool on) {
-  if (on) {
-    lv_obj_add_flag(rail, LV_OBJ_FLAG_HIDDEN);
-  } else {
-    lv_obj_remove_flag(rail, LV_OBJ_FLAG_HIDDEN);
-  }
-  lv_obj_set_pos(pageObj, on || hal::portrait ? 0 : RAIL_W, 0);
-  lv_obj_set_size(pageObj, on ? SCREEN_W : PAGE_W, on ? SCREEN_H : PAGE_H);
-}
-
 void ui::go(Builder b) {
   hal::bleSearch(false);  // only while the MIDI page shows
   tick = 0;
   jobDone = 0;
   current = b;
-  fullscreen(false);
   lv_obj_clean(pageObj);
-  lv_obj_set_style_pad_all(pageObj, 6, 0);  // (a page may change them: the touch controller)
+  lv_obj_set_style_pad_all(pageObj, PAGE_PAD, 0);  // (a page may change them: the touch controller)
   lv_obj_set_style_pad_row(pageObj, 4, 0);
   lv_obj_scroll_to_y(pageObj, 0, LV_ANIM_OFF);
   b(pageObj);
@@ -451,92 +413,41 @@ void ui::go(Tab t, Builder b) {
   if (t != SETTINGS) {
     settingsLeft();
   }
-  tab = t;
-  markTab();
   go(b);
 }
 
-static void tabClicked(lv_event_t* e) {
-  static const Builder home[] = {firmwarePage, midiPage, soundsPage, settingsPage};
-  Tab t = (Tab)(intptr_t)lv_event_get_user_data(e);
-  go(t, home[t]);
+// where the pages reached from more than one were reached from, the last time
+static struct {
+  Builder page, back;
+} froms[20];
+
+void ui::goFrom(Builder b, Builder back) {
+  for (auto& f : froms) {
+    if (!f.page || f.page == b) {
+      f = {b, back};
+      break;
+    }
+  }
+  go(b);
+}
+
+Builder ui::backOf(Builder b, Builder otherwise) {
+  for (auto& f : froms) {
+    if (f.page == b) {
+      return f.back;
+    }
+  }
+  return otherwise;
 }
 
 static void build() {
-  const Theme& t = theme();
   lv_obj_t* scr = lv_screen_active();
   lv_obj_clean(scr);
   lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
-
-  const bool bar = hal::portrait;  // (along the bottom)
-  rail = ui::box(scr, bar ? LV_FLEX_FLOW_ROW : LV_FLEX_FLOW_COLUMN);
-  if (bar) {
-    lv_obj_set_size(rail, SCREEN_W, TABS_H);
-    lv_obj_set_pos(rail, 0, SCREEN_H - TABS_H);
-    lv_obj_set_style_pad_hor(rail, 4, 0);
-    lv_obj_set_style_pad_column(rail, 4, 0);
-  } else {
-    lv_obj_set_size(rail, RAIL_W, SCREEN_H);
-    lv_obj_set_style_pad_ver(rail, 4, 0);
-    lv_obj_set_style_pad_row(rail, 4, 0);
-  }
-  lv_obj_set_style_bg_color(rail, color(t.panel), 0);
-  lv_obj_set_style_bg_opa(rail, LV_OPA_COVER, 0);
-  lv_obj_set_flex_align(rail, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  static const char* icons[] = {LV_SYMBOL_DOWNLOAD, LV_SYMBOL_AUDIO, LV_SYMBOL_DIRECTORY, LV_SYMBOL_SETTINGS};
-  for (int i = 0; i < TABS; i++) {
-    tabs[i] = button(rail, icons[i], tabClicked, (void*)(intptr_t)i);
-    lv_obj_set_size(tabs[i], 40, 36);
-    lv_obj_set_style_bg_opa(tabs[i], LV_OPA_TRANSP, 0);
-    lv_obj_set_style_text_color(tabs[i], color(t.dim), 0);
-    lv_obj_set_style_text_font(tabs[i], &lv_font_montserrat_20, 0);
-    lv_obj_set_style_bg_opa(tabs[i], LV_OPA_COVER, LV_STATE_CHECKED);
-    lv_obj_set_style_bg_color(tabs[i], color(t.off), LV_STATE_CHECKED);
-    lv_obj_set_style_text_color(tabs[i], color(t.accent), LV_STATE_CHECKED);
-  }
-  lv_obj_t* gap = ui::box(rail);
-  if (bar) {
-    lv_obj_set_width(gap, 0);
-  }
-  lv_obj_set_flex_grow(gap, 1);
-  // the status: under the tabs, or (on the bar) in a column of its own at its end
-  lv_obj_t *status = rail, *row = rail;
-  if (bar) {  // (the radios and the power side by side over the FM-1's name)
-    status = ui::box(rail);
-    lv_obj_set_width(status, LV_SIZE_CONTENT);
-    lv_obj_set_flex_align(status, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_row(status, 2, 0);
-    row = ui::box(status, LV_FLEX_FLOW_ROW);
-    lv_obj_set_width(row, LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_column(row, 4, 0);
-  }
-  lv_obj_t* radios = stRadios = ui::box(row, LV_FLEX_FLOW_ROW);  // side by side: four tabs and all this fit
-  lv_obj_set_width(radios, bar ? LV_SIZE_CONTENT : RAIL_W);
-  lv_obj_set_flex_align(radios, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(radios, 2, 0);
-  stWifi = label(radios, LV_SYMBOL_WIFI, &lv_font_montserrat_16, t.dim);
-  stBt = label(radios, LV_SYMBOL_BLUETOOTH, &lv_font_montserrat_16, t.dim);
-  lv_obj_set_style_opa(stBt, LV_OPA_TRANSP, 0);
-  stPower = ui::box(row, LV_FLEX_FLOW_ROW);  // the SD card, and the battery if there's one to show (batteryWatch)
-  lv_obj_set_width(stPower, bar ? LV_SIZE_CONTENT : RAIL_W);
-  lv_obj_set_flex_align(stPower, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_column(stPower, 3, 0);
-  stSd = label(stPower, LV_SYMBOL_SD_CARD, &lv_font_montserrat_16, t.dim);
-  stBat = label(stPower, LV_SYMBOL_BATTERY_FULL, &lv_font_montserrat_12, t.dim);
-  stBolt = label(stPower, LV_SYMBOL_CHARGE, &lv_font_montserrat_12, t.accent);
-  lv_obj_add_flag(stBat, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_add_flag(stBolt, LV_OBJ_FLAG_HIDDEN);
-  lv_obj_set_style_margin_left(stBolt, -2, 0);
-  stFm1 = label(status, "NO", &lv_font_montserrat_12, t.dim);
-
+  lv_obj_set_style_bg_color(scr, color(theme().bg), 0);  // (the screen was there before the theme)
   pageObj = ui::box(scr);
   lv_obj_set_size(pageObj, PAGE_W, PAGE_H);
-  lv_obj_set_pos(pageObj, bar ? 0 : RAIL_W, 0);
-  lv_obj_set_style_pad_all(pageObj, 6, 0);
-  lv_obj_set_style_pad_row(pageObj, 4, 0);
-
-  markTab();
-  railStatus();
+  lv_obj_set_style_pad_all(pageObj, PAGE_PAD, 0);
 }
 
 // each device's messages, in the log once it has been quiet for 2 s (to count them after a test)
@@ -646,6 +557,15 @@ static int batteryPercent(float mv) {
   return 0;
 }
 
+static bool batteryShown, batteryCharging;
+static int batteryFull;  // percent
+
+bool ui::battery(int& percent, bool& charging) {
+  percent = batteryFull;
+  charging = batteryCharging;
+  return batteryShown;
+}
+
 static void batteryWatch() {
   static uint32_t at, trendAt, loggedAt;
   static float avg, before;
@@ -670,27 +590,9 @@ static void batteryWatch() {
     hal::log("battery: %d mV, %d%%%s%s", (int)avg, batteryPercent(avg), charging ? ", charging" : "", shown ? "" : " (not shown)");
     loggedAt = hal::millis();
   }
-  if (!shown) {
-    lv_obj_add_flag(stBat, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_flag(stBolt, LV_OBJ_FLAG_HIDDEN);
-    return;
-  }
-  int pct = batteryPercent(avg);
-  const char* glyph = pct > 80 ? LV_SYMBOL_BATTERY_FULL : pct > 55 ? LV_SYMBOL_BATTERY_3
-                                                      : pct > 30   ? LV_SYMBOL_BATTERY_2
-                                                      : pct > 10   ? LV_SYMBOL_BATTERY_1
-                                                                   : LV_SYMBOL_BATTERY_EMPTY;
-  if (strcmp(lv_label_get_text(stBat), glyph)) {
-    lv_label_set_text(stBat, glyph);
-  }
-  const Theme& t = theme();
-  lv_obj_set_style_text_color(stBat, color(pct <= 10 && !charging ? t.knob[0] : t.dim), 0);
-  if (charging) {
-    lv_obj_remove_flag(stBolt, LV_OBJ_FLAG_HIDDEN);
-  } else {
-    lv_obj_add_flag(stBolt, LV_OBJ_FLAG_HIDDEN);
-  }
-  lv_obj_remove_flag(stBat, LV_OBJ_FLAG_HIDDEN);
+  batteryShown = shown;
+  batteryCharging = charging;
+  batteryFull = batteryPercent(avg);
 }
 
 // ------------------------------------------------------------------------------------ the firmwares ---
@@ -781,13 +683,12 @@ static void watch(lv_timer_t*) {
   if (tick) {
     tick();
   }
-  railStatus();
   bootWatch();
   batteryWatch();
   sleepWatch();
 }
 
-const char* const ui::START_NAMES[STARTS] = {"Firmware: SD card", "MIDI", "Mapping", "Touch: X/Y pad",
+const char* const ui::START_NAMES[STARTS] = {"Home", "MIDI", "Mapping", "Touch: X/Y pad",
                                              "Manager", "Firmware: Hub", "Touch: pads", "Big Screen"};
 const Start ui::START_ORDER[STARTS] = {START_FIRMWARE, START_HUB, START_MIDI, START_MAPPING,
                                        START_TOUCH, START_PADS, START_SCREEN, START_SOUNDS};
@@ -808,14 +709,11 @@ void ui::rebuild() {
       0);
 }
 
-// the frame: the rail, the start page's tab lit, its page empty. Drawn as soon as there's a screen, so the app is there
-// at once: the rest comes in a moment (ui::begin)
+// the frame: an empty page. Drawn as soon as there's a screen: the rest comes in a moment (ui::begin)
 void ui::frame() {
   settingsLoad();
   setTheme(lv_display_get_default());
   build();
-  static const Tab tabs[STARTS] = {FIRMWARE, MIDI, MIDI, MIDI, SOUNDS, FIRMWARE, MIDI, SOUNDS};
-  lv_obj_add_state(::tabs[tabs[startPage()]], LV_STATE_CHECKED);
   lv_refr_now(0);
   hal::backlight(settings.brightness);  // (the light on once it's drawn: not a lit black screen meanwhile)
   hal::log("boot: frame on screen at %u ms", (unsigned)hal::millis());
@@ -841,16 +739,15 @@ void ui::begin() {
     go(hal::diskMode() ? diskPage : recoverPage);
   } else {
     midi::mount(MIDI_TOUCH, 0, 0, "Touch");  // the touchscreen, as a controller that's always there
-    static const Tab tabs[STARTS] = {FIRMWARE, MIDI, MIDI, MIDI, SOUNDS, FIRMWARE, MIDI, SOUNDS};
-    static const Builder pages[STARTS] = {firmwarePage, midiPage, mapPage, touchPage, soundsPage, firmwarePage, touchPage,
+    int s = ALL_OF_FM1BUDDY ? startPage() : 0;
+    static const Builder pages[STARTS] = {homePage, midiPage, mapPage, touchPage, soundsPage, firmwarePage, touchPage,
                                           mirrorPage};
-    int s = startPage();
-    if (s == START_FIRMWARE || s == START_HUB) {
-      firmwareSource(s == START_HUB);
+    if (s == START_HUB) {
+      firmwareSource(true);
     } else if (s == START_TOUCH || s == START_PADS) {
       touchMode(s == START_PADS);
     }
-    go(tabs[s], pages[s]);
+    go(pages[s]);
   }
   lv_timer_create(watch, 100, 0);
   lv_refr_now(0);

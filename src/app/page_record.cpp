@@ -146,7 +146,7 @@ static lv_obj_t* wrapped(lv_obj_t* body, const char* text, uint32_t c) {
 
 void ui::recordPage(lv_obj_t* page) {
   const Theme& t = theme();
-  header(page, "Record audio", soundsPage);
+  header(page, "Record audio", morePage);
   lv_obj_t* body = scroller(page);
   lv_obj_set_style_pad_row(body, 4, 0);
   lv_obj_add_event_cb(body, gone, LV_EVENT_DELETE, 0);
@@ -244,7 +244,7 @@ void ui::recordPage(lv_obj_t* page) {
   if (takes.empty()) {
     label(body, hal::sd() ? "None yet." : "No SD card.", &lv_font_montserrat_12, t.dim);
   } else {
-    wrapped(body, "Copy them to a computer with USB disk (Settings).", t.dim);
+    wrapped(body, "Copy them to a computer with USB disk (under More).", t.dim);
   }
   tick = there ? live : [] {
     hal::AudioIn a;

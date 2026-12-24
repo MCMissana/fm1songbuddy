@@ -1,4 +1,4 @@
-// USB disk (from Settings, or "disk" on the serial console): the SD card as a USB drive for a computer, while nothing
+// USB disk (from More, or "disk" on the serial console): the SD card as a USB drive for a computer, while nothing
 // here touches it. Starting it and stopping it each restart the board (hal.h diskModeSet): the hub and MIDI are off
 // meanwhile. When the computer ejects it, it goes back by itself (so a script can copy files and eject)
 #include <stdio.h>
@@ -29,7 +29,7 @@ static const char* stateText(int s) {
 static void stop() {
   hal::diskModeSet(false);  // (the board restarts)
   catalog::scanSd();
-  go(settingsPage);
+  go(morePage);
 }
 
 static void stopTapped(lv_event_t* e) {
@@ -53,7 +53,6 @@ static void diskTick() {
 
 void ui::diskPage(lv_obj_t* page) {
   const Theme& t = theme();
-  fullscreen(true);
   sure = false;
   header(page, LV_SYMBOL_USB "  USB disk");
   lv_obj_t* body = scroller(page);
@@ -72,7 +71,7 @@ void ui::diskPage(lv_obj_t* page) {
   tick = diskTick;
 }
 
-// ------------------------------------------------------------------------------- from Settings ---
+// ----------------------------------------------------------------------------------- from More ---
 static void startTapped(lv_event_t*) {
   if (jobs::running) {
     toast("Busy: try again in a moment.", true);
@@ -84,7 +83,7 @@ static void startTapped(lv_event_t*) {
 
 void ui::diskStartPage(lv_obj_t* page) {
   const Theme& t = theme();
-  header(page, "USB disk", settingsPage);
+  header(page, "USB disk", morePage);
   lv_obj_t* body = scroller(page);
   lv_obj_set_style_pad_row(body, 6, 0);
   wrapped(body,

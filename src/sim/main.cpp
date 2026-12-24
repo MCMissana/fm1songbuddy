@@ -17,7 +17,10 @@
 // The script runs after start: tap X Y (screen pixels), drag X1 Y1 X2 Y2, press X Y and release (a finger held),
 // finger2 X Y and lift2 (a second finger, for the touch controller), wait MS, shot FILE (a .bmp of the
 // screen), dump (the pretend FM-1 sends a DX7 bank), play (fomajam starts or stops), eject (the
-// computer lets go of the USB disk), quit. The SD card is the
+// computer lets go of the USB disk), quit. Songs (songs.h): save NAME and load NAME (_ for a space), power NAME (load
+// it at power-on, as recovery does), become ID (the pretend FM-1 runs another firmware: "FM-1_974"), restarts MS and
+// dies N (fake.h restartsAfter, diesAfter), done (waits for the job, then says how it went), state (says what the
+// pretend FM-1 runs, and its flash's sha256). The SD card is the
 // folder in FM1_SD (default: sim/sd).
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
@@ -42,6 +45,7 @@
 #include "memory.h"
 #include "midi.h"
 #include "settings.h"
+#include "songs.h"
 #include "themes.h"
 #include "ui.h"
 #include "ui_priv.h"
@@ -315,6 +319,46 @@ int main(int argc, char** argv) {
       } else if (cmd == "eject") {
         extern void simDiskEject();
         simDiskEject();
+      } else if (cmd == "save" || cmd == "load" || cmd == "power") {
+        std::string name;
+        c >> name;
+        for (char& ch : name) {
+          ch = ch == '_' ? ' ' : ch;
+        }
+        for (int i = 0; i < 400 && cmd != "power" && fm1::current() < 0; i++) {
+          pump(20);  // (it says who it is a while after it's there)
+        }
+        bool ok = cmd == "save"   ? jobs::saveSong(fm1::current(), name)
+                  : cmd == "load" ? jobs::loadSong(fm1::current(), name)
+                                  : jobs::prepare(songs::file(name));
+        while (cmd == "power" && jobs::running) {
+          pump(20);
+        }
+        ok = ok && (cmd != "power" || jobs::recover());
+        hal::log("sim: %s %s%s", cmd.c_str(), name.c_str(), ok ? "" : ": it didn't start");
+      } else if (cmd == "done") {
+        if (jobs::running) {
+          step--;
+          waitUntil = hal::millis() + 50;
+        } else {
+          hal::log("sim: job %s%s", jobs::ok ? "ok" : "failed: ", jobs::ok ? "" : jobs::error.c_str());
+          hal::recoveryModeSet(false);
+          waitUntil = hal::millis() + 3000;  // (the FM-1 starts again)
+        }
+      } else if (cmd == "become") {
+        std::string id;
+        c >> id;
+        fake::become(id.c_str());
+        waitUntil = hal::millis() + 3000;
+      } else if (cmd == "restarts" || cmd == "dies") {
+        int n = 0;
+        c >> n;
+        cmd == "dies" ? fake::diesAfter(n) : fake::restartsAfter(n);
+      } else if (cmd == "state") {
+        for (int i = 0; i < 300 && fm1::current() < 0; i++) {
+          pump(20);
+        }
+        hal::log("sim: state %s %s", fm1::current() < 0 ? "none" : fake::runs().c_str(), fake::flashSha().c_str());
       } else if (cmd == "quit") {
         run = false;
       }

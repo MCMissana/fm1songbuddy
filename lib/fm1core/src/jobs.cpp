@@ -21,6 +21,7 @@
 #include "settings.h"
 #include "shrub.h"
 #include "sloop.h"
+#include "songs.h"
 #include "uboot.h"
 
 namespace jobs {
@@ -58,7 +59,7 @@ static const char* NAMES[] = {"none", "hub", "download", "scan", "join", "instal
                               "restore", "export", "backup", "prepare", "recover", "sloop backup", "sloop restore",
                               "sloop project", "sloop song", "sloop song in", "sloop samples", "shrub list",
                               "shrub load", "shrub backup", "shrub restore", "shrub save", "shrub play", "shrub keep",
-                              "infekt names", "infekt backup", "infekt restore", "infekt load", "infekt play", "infekt save", "identify", "check update", "firmware update", "update"};
+                              "infekt names", "infekt backup", "infekt restore", "infekt load", "infekt play", "infekt save", "identify", "song save", "song load", "check update", "firmware update", "update"};
 static_assert(sizeof NAMES / sizeof *NAMES == UPDATE + 1, "a name for each job");
 
 // a conversation in SysEx with the FM-1: routing stops meanwhile (its replies aren't for the other devices, and a
@@ -843,6 +844,25 @@ static void mapSmk(const FlashBuf& flash) {
   }
 }
 
+// (FlashBuf::saveTo's between)
+static void stillThere() {
+  uboot::keepAlive();
+}
+
+// what a flash saved to the SD card was, beside it
+static bool flashText(const std::string& path, const char* what, bool smk, const uboot::Chip& chip,
+                      const std::string& was, const char* sha) {
+  FILE* f = fopen(path.c_str(), "w");
+  const char* part = uboot::flashName(chip.flashId);
+  bool ok = f && fprintf(f,
+                         "fm1buddy %s: all of the %s's flash, through its boot loader\n"
+                         "firmware %s\nchip key %04X\nflash    %06X, %u bytes%s%s\nflash id %s\nsha256   %s\n",
+                         what, smk ? "SMK-37" : "FM-1", was.empty() ? "?" : was.c_str(), chip.key,
+                         (unsigned)chip.flashId, (unsigned)chip.size, part ? ", " : "", part ? part : "",
+                         uboot::uidText(chip).c_str(), sha) > 0;
+  return f && !fclose(f) && ok;
+}
+
 // a flash as backups/fm1-N-FW.bin (its name into saved), and what it was (fm1-N-FW.txt). FW: the firmware it ran
 // ("FM-1_904"), when that's known. N comes first (the lists sort by it). With alive: the loader is still running, and
 // kept so (the card can take longer than it waits)
@@ -874,20 +894,37 @@ static bool saveBackup(const FlashBuf& a, const uboot::Chip& chip, const std::st
   if (alive) {
     uboot::keepAlive();
   }
-  bool ok = a.saveTo((dir + "/" + saved).c_str(), alive ? uboot::keepAlive : 0);
+  bool ok = a.saveTo((dir + "/" + saved).c_str(), alive ? stillThere : 0);
   if (alive) {
     uboot::keepAlive();
   }
-  if (ok) {
-    FILE* f = fopen((base + ".txt").c_str(), "w");
-    const char* part = uboot::flashName(chip.flashId);
-    ok = f && fprintf(f,
-                      "fm1buddy backup: all of the %s's flash, through its boot loader\n"
-                      "firmware %s\nchip key %04X\nflash    %06X, %u bytes%s%s\nflash id %s\nsha256   %s\n",
-                      smk ? "SMK-37" : "FM-1", was.empty() ? "?" : was.c_str(), chip.key, (unsigned)chip.flashId,
-                      (unsigned)chip.size, part ? ", " : "", part ? part : "", uboot::uidText(chip).c_str(), sha) > 0;
-    ok &= f && !fclose(f);
+  ok = ok && flashText(base + ".txt", "backup", smk, chip, was, sha);
+  if (!ok) {
+    error = "Can't write it to the SD card.";
   }
+  return ok;
+}
+
+static std::string songName;  // SONG_SAVE, SONG_LOAD
+
+// a flash as the song songName (songs.h). One it had by that name is there until the new one is whole on the card
+static bool writeSong(const FlashBuf& a, const uboot::Chip& chip, const std::string& was) {
+  std::string base = catalog::path(SONGS_DIR);
+  mkdir(base.c_str(), 0777);
+  base += "/" + songName;
+  std::string bin = base + ".bin", txt = base + ".txt";
+  char sha[65] = "", back[65] = "";
+  bool ok = a.sha256(sha) && a.saveTo((bin + ".part").c_str(), 0) && hal::sha256((bin + ".part").c_str(), back) &&
+            !strcmp(sha, back) && flashText(txt + ".part", "song", smkIn(a), chip, was, sha);
+  if (ok) {
+    remove(bin.c_str());
+    remove(txt.c_str());
+    ok = !rename((txt + ".part").c_str(), txt.c_str()) && !rename((bin + ".part").c_str(), bin.c_str());
+  } else {
+    remove((bin + ".part").c_str());
+    remove((txt + ".part").c_str());
+  }
+  saved = songName;
   if (!ok) {
     error = "Can't write it to the SD card.";
   }
@@ -911,7 +948,7 @@ static void backupJob(void*) {
     e = "No room to read it into (memory, or the SD card).";
   }
   if (!e) {
-    fmStart(id && isSmk(id->model), "BACKUP");
+    fmStart(id && isSmk(id->model), kind == SONG_SAVE ? "SAVING" : "BACKUP");
     step = READING_FLASH;
     reading = 1;
     fmReading("READING", 0, 50);
@@ -938,7 +975,7 @@ static void backupJob(void*) {
     error = std::string(e) + (stuck ? " Switch the FM-1 off and on to get it back." : "");
     return finish(false);
   }
-  finish(saveBackup(a, chip, was, false, was));
+  finish(kind == SONG_SAVE ? writeSong(a, chip, was) : saveBackup(a, chip, was, false, was));
 }
 
 // IDENTIFY: into its boot loader and straight back, for what it says of its chip (uboot::attach keeps it: lastChip)
@@ -986,6 +1023,17 @@ bool jobs::backup(int d) {
   reading = 0;
   mapClear();
   return start(BACKUP, backupJob);
+}
+
+bool jobs::saveSong(int d, const std::string& name) {
+  if (running || name.empty() || songs::clean(name) != name) {
+    return false;
+  }
+  device = d;
+  songName = name;
+  reading = 0;
+  mapClear();
+  return start(SONG_SAVE, backupJob);
 }
 
 // ---------------------------------------------------------------------------------------- recovery ---
@@ -1037,6 +1085,11 @@ std::string jobs::recovering() {
 static const char* image(const std::string& from, FlashBuf& out, bool& smk) {
   std::string p = catalog::path(from);
   std::vector<uint8_t> buf(SECTOR);
+  if (songs::isSong(from)) {
+    if (const char* e = songs::check(from)) {
+      return e;
+    }
+  }
   if (isBackup(from)) {
     FILE* f = fopen(p.c_str(), "rb");
     if (!f) {
@@ -1113,65 +1166,55 @@ static bool expectSector(uint32_t a, uint8_t* out) {
   return rec.want->read(from, out + (from - a), to - from);
 }
 
-static void recoverJob(void*) {
-  std::string from = recovering();
-  if (!hal::load(RECOVER_CAL_KEY, &recoverCal, 1)) {
-    recoverCal = 0;
-  }
-  bool cal = recoverCal == 1;
-  calLost = false;
-  FlashBuf want, now;
-  bool forSmk = false;
-  step = GETTING_READY;
-  const char* e = !hal::sd() ? "No SD card." : from.empty() ? "Nothing was chosen to go on it."
-                                                            : image(from, want, forSmk);
-  if (e) {
-    error = e;
-    return finish(false);
-  }
-  hal::log("recover: %s, %u bytes%s", from.c_str(), (unsigned)want.size(), want.inMemory() ? "" : " (on the SD card)");
-  step = KEYING;
-  hal::keyStart();
-  while (hal::keyState() != hal::KEY_HOST) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }
-  step = BOOT_LOADER;
-  uboot::Chip chip;
-  e = uboot::attach(chip);
-  if (e) {  // its firmware came instead (it was on all along, or the key was missed): say so
-    for (int d = 0; d < MIDI_USB; d++) {
-      if (fm1::candidate(d)) {
-        e = "It started its firmware, not its boot loader: it had power all along. Tap Try again, and unplug it as well "
-            "as switching it off.";
-      }
-    }
-  }
-  if (!e && (chip.key != FM1_KEY || !uboot::fm1Flash(chip.flashId) || chip.size < WRITE_TO)) {
+// what putOn did
+struct Put {
+  std::vector<uint32_t> sectors;  // those that differed
+  bool writing = false;           // it got as far as writing them
+  bool giveCal = false;           // with the backup's calibration
+};
+#define STAYS_MS 6000
+
+// want (what image() made of from) onto the FM-1 in its boot loader: its flash as it was is saved first (saveBackup:
+// was, fw), then the sectors that differ are written, and all of it read again. since: when it was sent there by its
+// firmware (hal::millis; 0: by the key, as it was switched on). 0 or an error
+static const char* putOn(const uboot::Chip& chip, const std::string& from, const FlashBuf& want, bool forSmk, bool cal,
+                         uint32_t since, const std::string& was, const std::string& fw, Put& put) {
+  const char* e = 0;
+  bool& giveCal = put.giveCal;
+  std::vector<uint32_t>& sectors = put.sectors;
+  FlashBuf now;
+  if ((chip.key != FM1_KEY || !uboot::fm1Flash(chip.flashId) || chip.size < WRITE_TO)) {
     e = "That isn't the FM-1's chip: nothing was written.";
   }
   if (!e && !now.make(chip.size, "now")) {
     e = "No room to read it into (memory, or the SD card): nothing was written.";
   }
   if (!e) {
-    fmStart(forSmk, "RECOVERY");
+    fmStart(forSmk, since ? "LOADING" : "RECOVERY");
     step = READING_FLASH;
     reading = 1;
     fmReading("READING", 0, 30);
     e = mapRead(chip, &now, 0);
     mapSmk(now);
   }
+  if (!e && since) {  // (there's time: it has to stay a while before it's written, below)
+    reading = 2;
+    fmReading("READING IT AGAIN", 0, 30);
+    mapAgainst = &now;
+    e = mapRead(chip, 0, againstKept);
+    mapChecking = false;
+  }
   // the flash as it was, first: whatever happens next, it's on the SD card
   if (!e) {
     fmShow("SAVING A BACKUP", 30, true);
     step = SAVING;
-    e = saveBackup(now, chip, "before recovery", true) ? 0 : error.c_str();
+    e = saveBackup(now, chip, was, true, fw) ? 0 : error.c_str();
   }
   // an FM-1 and an SMK-37 look the same to here: what's on its flash says which it is. The SMK-37's calibration is
   // its own (never written): another SMK-37's backup goes on it with its own calibration kept
   bool smk = !e && smkIn(now);
   // its calibration sector blank, and an SMK-37's backup with one going on: an SMK-37 whose calibration was lost, or an
   // FM-1. Only when that's said (prepare withCal) does the backup's go on it; one it has is never written
-  bool giveCal = false;
   std::vector<uint8_t> ex(SECTOR), nw(SECTOR);  // a sector: as it should be, as it is
   if (!e && !smk && forSmk && isBackup(from) && smkIn(want)) {
     bool blank = now.read(SMK_CAL, nw.data(), SECTOR) &&
@@ -1193,7 +1236,6 @@ static void recoverJob(void*) {
                 "SMK-37 whose calibration is gone takes another SMK-37's backup.";
     }
   }
-  std::vector<uint32_t> sectors;
   rec = {&now, &want, smk && !giveCal};  // (an SMK-37's calibration: never written)
   if (!e) {
     for (uint32_t a = WRITE_FROM; !e && a < want.size(); a += SECTOR) {
@@ -1203,6 +1245,16 @@ static void recoverJob(void*) {
         sectors.push_back(a);
       }
     }
+  }
+  // sent there by a running firmware, some chips restart after a few seconds (SLOOP's: 4 s), and one that did while
+  // it's written wouldn't start again: so it's written only once it has stayed for longer than that
+  while (!e && since && !sectors.empty()) {
+    if (!uboot::keepAlive()) {
+      e = "It restarted by itself.";
+    } else if (hal::millis() - since >= STAYS_MS) {
+      break;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
   }
   if (!e) {
     hal::log("recover: %u sectors differ", (unsigned)sectors.size());
@@ -1220,6 +1272,7 @@ static void recoverJob(void*) {
       }
     }
     mapSeq++;
+    put.writing = !sectors.empty();
     step = WRITING_FLASH;
     total = sectors.size();
     done = 0;
@@ -1254,12 +1307,54 @@ static void recoverJob(void*) {
   }
   if (!e) {
     step = CHECKING_FLASH;
-    reading = 2;
+    for (auto& c : mapCheck) {
+      c = CHECK_NONE;
+    }
     fmReading("CHECKING", 70, 30);
     e = mapRead(chip, 0, expectSector);
     if (e && mapBad) {
       e = "It reads back differently from what was written.";
     }
+  }
+  return e;
+}
+
+static void recoverJob(void*) {
+  std::string from = recovering();
+  if (!hal::load(RECOVER_CAL_KEY, &recoverCal, 1)) {
+    recoverCal = 0;
+  }
+  bool cal = recoverCal == 1;
+  calLost = false;
+  FlashBuf want;
+  bool forSmk = false;
+  step = GETTING_READY;
+  const char* e = !hal::sd() ? "No SD card." : from.empty() ? "Nothing was chosen to go on it."
+                                                            : image(from, want, forSmk);
+  if (e) {
+    error = e;
+    return finish(false);
+  }
+  hal::log("recover: %s, %u bytes%s", from.c_str(), (unsigned)want.size(), want.inMemory() ? "" : " (on the SD card)");
+  step = KEYING;
+  hal::keyStart();
+  while (hal::keyState() != hal::KEY_HOST) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  step = BOOT_LOADER;
+  uboot::Chip chip;
+  e = uboot::attach(chip);
+  if (e) {  // its firmware came instead (it was on all along, or the key was missed): say so
+    for (int d = 0; d < MIDI_USB; d++) {
+      if (fm1::candidate(d)) {
+        e = "It started its firmware, not its boot loader: it had power all along. Tap Try again, and unplug it as well "
+            "as switching it off.";
+      }
+    }
+  }
+  Put put;
+  if (!e) {
+    e = putOn(chip, from, want, forSmk, cal, 0, "before recovery", "", put);
   }
   fmShow(e ? "FAILED" : "DONE", e ? -1 : 100, true);
   fmOn = false;
@@ -1267,16 +1362,73 @@ static void recoverJob(void*) {
   uboot::leave();
   if (e) {
     hal::usbRestart();  // (whatever the boot loader left behind)
-    error = std::string(e) + (sectors.empty() ? "" : " It may not start now: switch it off, and try again.");
+    error = std::string(e) + (put.sectors.empty() ? "" : " It may not start now: switch it off, and try again.");
     return finish(false);
   }
-  error = sectors.empty() ? "It already had that on it."
-          : giveCal       ? "Done, with the backup's calibration (another keyboard's: keys and pads may be a little off)."
-                          : "";
+  error = put.sectors.empty() ? "It already had that on it."
+          : put.giveCal       ? "Done, with the backup's calibration (another keyboard's: keys and pads may be a little off)."
+                              : "";
   hal::save(RECOVER_KEY, "", 1);  // (done: not again)
   recoverCal = 0;
   hal::save(RECOVER_CAL_KEY, &recoverCal, 1);
   finish(true);
+}
+
+bool jobs::byPower;
+
+// SONG_LOAD: as a recovery, but of an FM-1 that runs: its firmware is told to go to its boot loader, as for a backup
+static void songLoadJob(void*) {
+  FlashBuf want;
+  bool forSmk = false;
+  std::string from = songs::file(songName);
+  step = GETTING_READY;
+  if (const char* e = hal::sd() ? image(from, want, forSmk) : "No SD card.") {
+    error = e;
+    return finish(false);
+  }
+  mkdirs();
+  const Fm1Id* id = fm1::known(device);
+  std::string fw = id ? id->text : "";
+  step = BOOT_LOADER;
+  hal::bleHold(true);
+  uboot::Chip chip;
+  Put put;
+  const char* e = uboot::enter(device, chip);
+  if (!e) {
+    e = putOn(chip, from, want, forSmk, false, std::max<uint32_t>(hal::millis(), 1),
+              (fw.empty() ? "" : fw + ", ") + "before loading " + songName, fw, put);
+  }
+  fmShow(e ? "FAILED" : "DONE", e ? -1 : 100, true);
+  fmOn = false;
+  step = LEAVING;
+  uboot::leave();
+  for (uint32_t start = hal::millis(); uboot::stuck() && hal::millis() - start < 3000;) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  hal::bleHold(false);
+  if (e) {
+    hal::usbRestart();  // (whatever the boot loader left behind)
+    byPower = true;
+    error = std::string(e) + (put.writing ? " It stopped partway, so the FM-1 may not start now. Load it at power-on "
+                                            "to finish."
+                                          : " Nothing on the FM-1 changed.");
+    return finish(false);
+  }
+  error = put.sectors.empty() ? "It already had that on it." : "";
+  finish(true);
+}
+
+bool jobs::loadSong(int d, const std::string& name) {
+  if (running) {
+    return false;
+  }
+  device = d;
+  songName = name;
+  byPower = false;
+  saved.clear();
+  reading = 0;
+  mapClear();
+  return start(SONG_LOAD, songLoadJob);
 }
 
 bool jobs::recover() {

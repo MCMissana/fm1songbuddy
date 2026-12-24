@@ -11,6 +11,7 @@ All without a computer/phone/etc:
 - touchscreen
 - nice themed menus
 - Backup flash/settings/presets/etc (from stock V15, or any firmware)
+- Songs (Manager > Songs): save everything on the FM-1 under a name, and tap it to load it back later, with the firmware it was made on. What was on it is backed up first. A song is all of its flash (`/songs/NAME.bin`, and `NAME.txt` with its sha256), so it works with any firmware that a backup does; only what the FM-1 has saved is in it
 - Send/record sounds (.syx, like DX7 banks)
 - MIDI-routing: Bluetooth & USB devices pass notes, clock & controls to each other, or map them with rules in `midimap.txt` on the SD card (say, several controllers each onto their own FM-1 channel). Add and delete rules by touch, split a keyboard at any key, transpose, and set or scale velocity. Or build the file on the web page's MIDI map tab, learning each control from the device.
 - MIDI clock: lead at a tempo (tap tempo, start/stop) or follow a device's clock, with a light on each beat
@@ -81,6 +82,14 @@ pio run -e sim-4 && .pio/build/sim-4/program --fm1 --keys  # at the 4"'s (and th
 .pio/build/sim/program --headless --script "tap 24 142; wait 300; shot settings.bmp; quit"
 ```
 
+On Windows it needs no SDL2, only Python: its own stand-ins (`src/sim/win`), compiled by zig, which pip installs:
+
+```sh
+pip install platformio ziglang
+pio run -e sim-win
+.pio/build/sim-win/program.exe --fm1
+```
+
 `tools/unit-test.sh` runs the tests of the MIDI mapping's rules and SLOOP's, SHRUB's and InfeKt's formats (`test/`: a sample slot made from
 .wav files must be the bytes SLOOP's own `tools/sampleio.py` makes). `--sloop` makes the simulator's FM-1 one running
 SLOOP 2.8, `--felucca` one running Felucca 1.6.1 (its 3 sample slots), `--shrub` one running SHRUB (presets, banks, sounds), `--infekt` one running InfeKt (banks, backups, patches; with `--smk` the SMK-37 Elite's port), `--smk` an SMK-37 Elite on its stock firmware, `--bigscreen` one whose firmware sends its screen (Manager > Big Screen). `--theme NAME` shows it in one of the themes (WHITE, NEON, ...), to check a page in all of them. `--clock` gives the simulator's keyboard
@@ -92,6 +101,9 @@ garbled answers, unplugged while writing), and checks it ends up exactly as the 
 `--lowmem`, as on a board with no PSRAM (cardbuddy's Cardputer): the package is read from the SD card as it goes.
 `tools/recover-test.sh` backs up and recovers the pretend FM-1 (from a package, an FM-1's backup and an SMK-37's), with
 and without `--lowmem` (the flash kept on the SD card: `FlashBuf`), and checks both leave the same flash and backup.
+`tools/songs-test.sh` saves and loads songs on the pretend FM-1: between two firmwares, with its chip restarting by
+itself, power lost while it's written, a damaged song and another FM-1's (`SIM=.pio/build/sim-win/program.exe` before it
+on Windows, in Git Bash).
 
 Each install on the board writes what went between it and the FM-1 to `fm1buddy/installs/N.txt` on the SD card (the
 last 10 are kept): send one along with a report of an install gone wrong.

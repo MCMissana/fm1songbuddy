@@ -48,6 +48,8 @@ enum Kind { NONE,
             INFEKT_PLAY,     // InfeKt: a file's patch, to play
             INFEKT_SAVE,     // InfeKt: the sound it plays to a .syx file
             IDENTIFY,        // the FM-1's chip, through its boot loader, and back (uboot::lastChip)
+            SONG_SAVE,       // all of the FM-1's flash to the SD card, as a song (songs.h)
+            SONG_LOAD,       // a song back onto it, firmware and all (its flash as it was backed up first)
             CHECK_UPDATE,    // fm1buddy's newest release, from the installer page (updateTag)
             FW_UPDATE,       // a firmware on the SD card replaced by its newer one from the Hub
             UPDATE };        // fm1buddy's newest release onto this board (then it restarts)
@@ -152,6 +154,14 @@ bool restore(int d, const std::string& setup);  // in /setups
 bool exportSetup(const std::string& setup, const char* app);
 bool backup(int d);    // device d: the FM-1
 bool identify(int d);  // device d: the FM-1
+// all of device d's flash as a song (songs.h: name as clean gives it), in place of one with that name; and a song onto
+// device d, whatever firmware it runs (saved: the backup of what it had, made first)
+bool saveSong(int d, const std::string& name);
+bool loadSong(int d, const std::string& name);
+// SONG_LOAD failed, but the song is fine: it can go on as the FM-1 is switched on (prepare(songs::file(name)), as
+// recovery does). It's how to finish a load that stopped partway, and to load on a firmware whose chip doesn't stay in
+// its boot loader when it's sent there (SLOOP's restarts after 4 s)
+extern bool byPower;
 // recovery: what goes on the FM-1 (a .fwsc in /fm1, or a backup's .bin in /backups) is kept, and the board restarts
 // into recovery mode
 bool prepare(const std::string& from);

@@ -391,9 +391,9 @@ const char* uboot::read(const Chip& chip, uint32_t addr, uint8_t* out, uint32_t 
   return 0;
 }
 
-void uboot::keepAlive() {
+bool uboot::keepAlive() {
   uint8_t resp[16];
-  exec(GET_ONLINE_DEVICE, 0, 0, resp, 2, 1000);
+  return exec(GET_ONLINE_DEVICE, 0, 0, resp, 2, 1000);
 }
 
 const char* uboot::writeSector(uint32_t addr, const uint8_t* data) {

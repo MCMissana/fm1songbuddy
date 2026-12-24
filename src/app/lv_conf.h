@@ -31,6 +31,7 @@
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_MONTSERRAT_16 1
 #define LV_FONT_MONTSERRAT_20 1
+#define LV_FONT_MONTSERRAT_22 1  // (the last song, on Home)
 #define LV_FONT_DEFAULT &lv_font_montserrat_14
 
 // lines break at spaces and punctuation, not inside "FM-1_974"

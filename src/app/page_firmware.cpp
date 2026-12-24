@@ -240,7 +240,7 @@ static std::vector<uint32_t> shown() {
 }
 
 static void wifiSettings(lv_event_t*) {
-  go(SETTINGS, wifiPage);
+  goFrom(wifiPage, firmwarePage);
 }
 
 // the list rolls: a few rows (as many as it shows, and some), each showing the item it's scrolled to (row at goes in
@@ -254,7 +254,6 @@ static Slot slots[SLOTS];
 static int nSlots;
 static std::vector<uint32_t> rows;  // the items shown, in order
 static lv_obj_t* spacer;            // at the end: the list's height
-static lv_obj_t* srcButton[2];
 static uint32_t listChanges;  // FwList::changes when the list was made
 
 static void open(lv_event_t* e) {
@@ -386,18 +385,6 @@ static void place() {
   }
 }
 
-static void showCounts() {
-  const char* names[] = {"SD card", "Hub"};
-  size_t counts[] = {catalog::sd.size(), (size_t)std::count_if(catalog::hub.items.begin(), catalog::hub.items.end(), forDevice)};
-  for (int i = 0; i < 2; i++) {
-    char s[32];
-    snprintf(s, sizeof s, counts[i] ? "%s  %u" : "%s", names[i], (unsigned)counts[i]);
-    if (srcButton[i]) {
-      lv_label_set_text(lv_obj_get_child(srcButton[i], 0), s);
-    }
-  }
-}
-
 static void fillList() {
   const Theme& t = theme();
   listChanges = FwList::changes;
@@ -415,12 +402,12 @@ static void fillList() {
     } else if (source == SD && hal::sd() && !catalog::sd.empty()) {
       lv_label_set_text(l, "None for that machine on the SD card.");
     } else if (source == SD) {
-      lv_label_set_text(l, hal::sd() ? "No firmwares in /fm1 on the SD card. Save some from the Hub, or copy .fwsc files there (in folders too)."
+      lv_label_set_text(l, hal::sd() ? "No firmwares in /fm1 on the SD card. Save some from the Firmware hub, or copy .fwsc files there (in folders too)."
                                      : "No SD card.");
     } else if (!settings.ssid[0]) {
       lv_label_set_text(l, "Pick a Wi-Fi network in Settings to get the Firmware Hub's list.");
       lv_obj_t* b = button(list, LV_SYMBOL_WIFI "  Wi-Fi settings", wifiSettings);
-      lv_obj_set_pos(b, 12, 60);
+      lv_obj_set_pos(b, 12, hal::portrait ? 76 : 60);
     } else if (!jobs::running) {
       lv_label_set_text(l, !kindFilter.empty()    ? "None of that kind."
                            : catalog::hub.empty() ? "Nothing yet: tap " LV_SYMBOL_REFRESH " to get the list."
@@ -444,7 +431,6 @@ static void fillList() {
 void ui::firmwareListAgain() {
   int32_t y = lv_obj_get_scroll_y(list);
   fillList();
-  showCounts();
   lv_obj_update_layout(list);
   lv_obj_scroll_to_y(list, y, LV_ANIM_OFF);  // (LVGL stops it at the end)
   place();
@@ -496,7 +482,7 @@ static void showStatus() {
   } else if (source == SD) {
     s = hal::sd() ? std::to_string(catalog::sd.size()) + " in /fm1 on the SD card" : "No SD card";
   } else if (!catalog::hubUpdated.empty()) {
-    s = "List from " + catalog::hubUpdated;
+    s = std::to_string(rows.size()) + ", list from " + catalog::hubUpdated;
   }
   lv_label_set_text(status, s.c_str());
   lv_obj_set_style_text_color(status, color(t.dim), 0);
@@ -516,12 +502,6 @@ static void startHub(lv_event_t*) {
     showStatus();
     fillList();
   }
-}
-
-static void pickSource(lv_event_t* e) {
-  source = (Source)(intptr_t)lv_event_get_user_data(e);
-  sourceChosen = true;
-  go(firmwarePage);
 }
 
 static void pickKind(lv_event_t* e) {
@@ -595,7 +575,6 @@ static void searched(lv_event_t*) {
 }
 
 static void searchPage(lv_obj_t* page) {
-  fullscreen(true);
   header(page, "Search", firmwarePage);
   lv_obj_t* r = box(page, LV_FLEX_FLOW_ROW);
   lv_obj_set_style_pad_column(r, 4, 0);
@@ -618,7 +597,7 @@ static void searchPage(lv_obj_t* page) {
 static lv_obj_t* searchButton(lv_obj_t* parent) {
   static const lv_point_precise_t HANDLE[] = {{11, 11}, {16, 16}};
   lv_obj_t* b = lv_button_create(parent);
-  lv_obj_set_size(b, 30, 30);
+  lv_obj_set_size(b, 40, HEAD_H);
   lv_obj_set_style_pad_all(b, 0, 0);
   lv_obj_add_event_cb(b, [](lv_event_t*) { go(searchPage); }, LV_EVENT_CLICKED, 0);
   bool on = !searchWord.empty();  // (looking for something: lit, like a picked button)
@@ -659,20 +638,14 @@ void ui::firmwarePage(lv_obj_t* page) {
   }
   refresh = spin = 0;
   listFm1 = fm1Now();
-  lv_obj_t* head = header(page, 0);
-  lv_obj_set_style_pad_column(head, 4, 0);
+  // (Home's Firmware is the SD card's, its Firmware hub the Hub's)
+  const char* title = source == SD ? "Firmware" : hal::portrait ? "Hub"
+                                                                : "Firmware hub";
+  lv_obj_t* head = header(page, title, homePage);
   searchButton(head);
-  for (int i = 0; i < 2; i++) {
-    lv_obj_t* b = srcButton[i] = button(head, "", pickSource, (void*)(intptr_t)i);
-    lv_obj_set_height(b, 30);
-    lv_obj_set_flex_grow(b, 1);
-    if (i == source) {
-      lv_obj_add_state(b, LV_STATE_CHECKED);
-    }
-  }
   if (source == HUB) {
     refresh = button(head, LV_SYMBOL_REFRESH, startHub);
-    lv_obj_set_size(refresh, 40, 30);
+    lv_obj_set_size(refresh, 40, HEAD_H);
     spin = lv_spinner_create(head);
     lv_obj_set_size(spin, 26, 26);
     lv_obj_set_style_arc_width(spin, 4, 0);
@@ -728,13 +701,12 @@ void ui::firmwarePage(lv_obj_t* page) {
       list,
       [](lv_event_t* e) {  // (the page went: where its list was, for next time)
         scrollAt[listSource] = lv_obj_get_scroll_y((lv_obj_t*)lv_event_get_target(e));
-        nSlots = 0, srcButton[0] = srcButton[1] = 0;
+        nSlots = 0;
       },
       LV_EVENT_DELETE, 0);
   listSource = source;
   status = line(page, "", &lv_font_montserrat_12, t.dim);
   lv_obj_set_width(status, LV_PCT(100));
-  showCounts();
 
   // the Hub's list, the first time it's looked at after power-on (not while Bluetooth MIDI runs: Wi-Fi would pause it)
   if (source == HUB && settings.hubAuto && !hubAsked && settings.ssid[0] && hal::sd() &&
@@ -1035,7 +1007,7 @@ static void detailPage(lv_obj_t* page) {
                          &lv_font_montserrat_12, t.knob[1]);
     lv_label_set_long_mode(bl, LV_LABEL_LONG_WRAP);
     lv_obj_set_flex_grow(bl, 1);
-    button(br, LV_SYMBOL_SAVE " Back up", [](lv_event_t*) { go(SOUNDS, backupPage); });
+    button(br, LV_SYMBOL_SAVE " Back up", [](lv_event_t*) { goFrom(backupPage, detailPage); });
   }
 
   if (!sel.what.empty()) {

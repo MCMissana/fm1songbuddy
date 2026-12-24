@@ -72,7 +72,7 @@ static lv_obj_t* wrapped(lv_obj_t* body, const char* text, uint32_t color) {
 
 void ui::backupPage(lv_obj_t* page) {
   const Theme& t = theme();
-  header(page, devText("Back up the FM-1").c_str(), soundsPage);
+  header(page, devText("Back up the FM-1").c_str(), backOf(backupPage, morePage));
   lv_obj_t* body = scroller(page);
   lv_obj_set_style_pad_row(body, 4, 0);
   shownSeq = midi::seq;

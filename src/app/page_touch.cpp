@@ -336,7 +336,6 @@ static void routingOn(lv_event_t*) {
 void ui::touchPage(lv_obj_t* page) {
   load();
   const Theme& t = theme();
-  fullscreen(true);
   lv_obj_set_style_pad_all(page, 0, 0);
   lv_obj_set_style_pad_row(page, 0, 0);
 

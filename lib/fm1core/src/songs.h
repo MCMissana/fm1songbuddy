@@ -20,6 +20,7 @@ struct Song {
   std::string sha256;    // of the .bin, as it was saved ("" if its .txt is missing)
 };
 std::vector<Song> list();  // by name
+int count();               // how many (without reading what each is)
 bool find(const std::string& name, Song& out);
 std::string file(const std::string& name);  // "/songs/NAME.bin"
 bool isSong(const std::string& file);       // "/songs/..."

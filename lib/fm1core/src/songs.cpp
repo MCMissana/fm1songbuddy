@@ -36,8 +36,9 @@ static void readText(songs::Song& s) {
   fclose(f);
 }
 
-std::vector<songs::Song> songs::list() {
-  std::vector<Song> out;
+// their names, as the card has them
+static std::vector<songs::Song> names() {
+  std::vector<songs::Song> out;
   std::string dir = catalog::path(SONGS_DIR);
   if (DIR* d = dir.empty() ? 0 : opendir(dir.c_str())) {
     while (dirent* e = readdir(d)) {
@@ -48,6 +49,15 @@ std::vector<songs::Song> songs::list() {
     }
     closedir(d);
   }
+  return out;
+}
+
+int songs::count() {
+  return (int)names().size();
+}
+
+std::vector<songs::Song> songs::list() {
+  std::vector<Song> out = names();
   std::sort(out.begin(), out.end(),
             [](const Song& a, const Song& b) { return strcasecmp(a.name.c_str(), b.name.c_str()) < 0; });
   for (Song& s : out) {
